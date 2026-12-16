@@ -2,7 +2,7 @@
 
 Double DQN agents trained on many price days and tested on held-out 2022 days and 2023 days, compared with the charge-fast and charge-late heuristics, a perfect-foresight LP reference, and a 4-parameter rule policy trained by PGPE.
 
-- `report/`: the 3-page report (LaTeX source, PDF, figures)
+- `report/`: the 3-page report (PDF), its figures, and earlier LaTeX drafts in `older_drafts/`
 - `results/`: summary tables, per-day per-run CSVs, rule parameters, training logs, day lists
 - `figures/`, `phase1/`: Phase II figures; Phase I results and plots
 - `code/`: Phase II scripts
