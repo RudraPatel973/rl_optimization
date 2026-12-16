@@ -1,0 +1,92 @@
+\documentclass[11pt,letterpaper]{article}
+\usepackage[margin=0.62in,top=0.55in,bottom=0.55in]{geometry}
+\usepackage{mathptmx}
+\usepackage[T1]{fontenc}
+\usepackage{float,graphicx,booktabs,multirow,amsmath,microtype,enumitem}
+\usepackage[font=small,labelfont=bf,skip=2pt]{caption}
+\usepackage[hidelinks]{hyperref}
+\setlength{\parindent}{0pt}\setlength{\parskip}{3pt}
+\setlist[itemize]{leftmargin=1.2em,itemsep=1pt,topsep=1pt,parsep=0pt}
+\captionsetup{font={small}}
+\renewcommand{\arraystretch}{0.96}
+\usepackage{titlesec}
+\titleformat{\section}{\bfseries\large}{\thesection.}{0.4em}{}
+\titlespacing*{\section}{0pt}{5pt}{2pt}
+\usepackage{eurosym}
+
+\begin{document}
+\begin{center}
+{\large\bfseries Which state design generalises across price days, and how much profit is left?\\
+V2G charging on EV2Gym, Phase II}\\[2pt]
+Mia Khan \quad Rudra Patel \quad $|$ \quad ORCS 4529
+\end{center}
+
+\section{Main new idea}
+\textbf{Question.} Our Phase I Double DQN (one fixed price day, 2022-01-17) matched ``charge as fast as possible'' (reward $-18.98$ vs.\ $-19.40$, 0 unmet kWh), but one day offers almost no profit to exploit and says nothing about other days. In Phase II we removed that simplification (idea~4, \emph{different days}) and tested a state redesign (idea~3, \emph{better features}): which representation lets one network generalise to unseen days, including a different year with a different price level? Prices average 0.26~\EUR/kWh on our 2022 days but 0.10 in 2023, so raw absolute prices should hurt transfer. We expected (i)~\emph{window-relative prices} to be invariant to that shift and (ii)~\emph{laxity} and \emph{energy still needed} to give deadline information that SoC (a fraction) and time-to-departure only give indirectly. To judge how good is good, we added a perfect-foresight oracle (achievable headroom) and a tiny interpretable rule policy (idea~8).
+
+\textbf{Environment and evaluation (unchanged from Phase I).} 10 ports, 112 steps of 15~min, 21 discrete actions with the fixed urgency rule, reward $=$ profit $-\,100\times$departure shortfall (kWh), scored by the original \texttt{V2G\_profitmax}. Only the date varies. Days are weekdays: 220 training and 20 validation days (2022), 20 held-out 2022 days (\textbf{Test~A}), and 30 days spread over 2023 (\textbf{Test~B}). Test day $i$ uses seed $100223+i$ for every controller (paired). No tuning on test days.
+
+\textbf{DQN arms.} The Phase I algorithm is unchanged (Double DQN, 3-step returns, replay $10^5$, target sync every 1000 updates, Adam $10^{-4}$, $\gamma=0.99$, $2\times256$ ReLU MLP, batch 128, reward $\times0.01$ for learning only, $\epsilon$ $1\!\to\!0.02$ over 30k steps), trained 1000 episodes on random training days, validating on the 20 validation days every 20 episodes and keeping the best checkpoint. Only the input changes: \textbf{raw} (Phase I, 42 dims); \textbf{norm} (the 20 window prices minus the window mean, divided by 0.1~\EUR/kWh); \textbf{+feat} (adds per port energy needed/50~kWh and laxity $=$ steps to departure $-$ minimum steps to finish at full rate, $/112$; 62 dims). Four multi-day arms plus single-day controls for raw and norm+feat, \textbf{5 training seeds each}.
+
+\textbf{Reference points.} \emph{Oracle:} an LP over each EV's charge/discharge energy per step (rate limit, 90\% efficiency, SoC bounds, desired energy by departure) given all prices and arrivals, solved with SciPy/HiGHS and replayed in the simulator with a guard that keeps deadlines feasible under EV2Gym's two-stage battery model. (EV2Gym's Gurobi oracle exceeds the free licence limit; ours is a reference bound, not a proof of optimality.) \emph{Rule policy:} four thresholds, using the same 21 actions: \emph{force-charge} EVs with laxity $\le\theta_1$; charge all when price $-$ window mean $\le\theta_2$; discharge when it is $\ge\theta_3$ and laxity $\ge\theta_4$. $\theta$ is trained with PGPE (Sehnke et al.), a policy gradient over a Gaussian on $\theta$ (population 32, 12 training days per iteration, 60 iterations, 3 seeds). \emph{Guard (shield):} trained DQNs with a hard override that charges any EV whose laxity $\le\tau$ ($\tau=12$ chosen on validation days; validation reward was flat for $\tau\ge4$). Related work: EV2Gym (Orfanoudakis et al., 2024), DQN (Mnih et al., 2015), Double DQN (van Hasselt et al., 2016), PGPE (Sehnke et al., 2010), shielding (Alshiekh et al., 2018).
+
+\section{Main results}
+\textbf{Setup.} One episode per day (20 + 30 days). DQN arms: mean $\pm$ SD over 5 training seeds; rule: 3 seeds; heuristics, oracle and the Phase I checkpoint: single deterministic runs. Unmet\,\% $=$ total shortfall / total requested energy. EVs served is identical for all controllers (6.95 / 6.97 per day).
+
+\begin{figure}[H]\centering
+\includegraphics[width=0.72\linewidth]{fig_training.png}
+\caption{Left: validation reward during DQN training (median and IQR over 5 seeds; the single-day control stays worse). Right: PGPE search for the rule policy. DQN validation is noisy throughout, so we kept the best validated checkpoint.}
+\end{figure}
+
+\begin{table}[H]\centering\small
+\setlength{\tabcolsep}{3.2pt}
+\begin{tabular}{@{}l rrr rrr@{}}
+\toprule
+ & \multicolumn{3}{c}{Test A: held-out 2022 days} & \multicolumn{3}{c}{Test B: 2023 days}\\
+\cmidrule(lr){2-4}\cmidrule(lr){5-7}
+Controller & Reward & Profit \EUR/d & Unmet\,\% & Reward & Profit \EUR/d & Unmet\,\%\\
+\midrule
+Charge fast & $-24.9$ & $-23.30$ & 0.01 & $-9.0$ & $-7.92$ & 0.01\\
+Charge late & $-3235$ & $-20.48$ & 32.1 & $-3390$ & $-8.40$ & 33.0\\
+Phase I DQN (original checkpoint) & $-26.8$ & $-22.47$ & 0.04 & $-272$ & $-8.14$ & 2.58\\
+\midrule
+DQN raw, single-day (retrained) & $-108\pm59$ & $-22.84\pm0.95$ & 0.85 & $-528\pm280$ & $-8.20\pm0.59$ & 5.08\\
+DQN raw, multi-day & $-134\pm140$ & $-22.94\pm0.25$ & 1.11 & $-43\pm41$ & $-7.92\pm0.13$ & 0.34\\
+DQN norm, multi-day & $-139\pm58$ & $-22.94\pm0.34$ & 1.16 & $-53\pm15$ & $-7.95\pm0.89$ & 0.44\\
+DQN raw+feat, multi-day & $-101\pm55$ & $-22.87\pm0.53$ & 0.78 & $-75\pm26$ & $-7.96\pm0.33$ & 0.65\\
+DQN norm+feat, multi-day & $-104\pm39$ & $-21.95\pm0.54$ & 0.82 & $-67\pm32$ & $-7.46\pm0.53$ & 0.59\\
+\hspace{1em}+ guard (raw) & $-24.7\pm0.3$ & $-22.77\pm0.18$ & 0.02 & $-8.6\pm0.1$ & $-7.61\pm0.12$ & 0.01\\
+\hspace{1em}+ guard (norm+feat) & $-31.9\pm7.0$ & $-21.56\pm0.41$ & 0.10 & $-12.2\pm3.6$ & $-6.89\pm0.22$ & 0.05\\
+\midrule
+\textbf{Rule policy (4 parameters)} & $\mathbf{-18.7\pm0.1}$ & $\mathbf{-16.99\pm0.04}$ & 0.02 & $\mathbf{-7.3\pm0.1}$ & $\mathbf{-6.17\pm0.07}$ & 0.01\\
+Oracle (perfect foresight) & $-18.1$ & $-16.59$ & 0.01 & $-5.3$ & $-4.30$ & 0.01\\
+\bottomrule
+\end{tabular}
+\caption{Test performance (mean per day). Headroom captured $=$ (profit $-$ fast)\,/\,(oracle $-$ fast): rule 94\% (A) and 48\% (B); Phase I checkpoint 12\% and $-6$\%; norm+feat+guard 26\% and 29\%; raw multi-day 5\% and 0\%.}
+\end{table}
+
+\begin{figure}[H]\centering
+\includegraphics[width=0.84\linewidth]{fig_results.png}
+\caption{Profit (top) and unmet energy (bottom, log scale), mean $\pm$ SD over training seeds.}
+\end{figure}
+
+\begin{figure}[H]\centering
+\includegraphics[width=0.84\linewidth]{fig_headroom_vs_spread.png}
+\caption{Per-day profit gain over charge-fast against that day's price spread. The rule tracks the oracle; the Phase I agent does not.}
+\end{figure}
+
+\section{Qualitative insights}
+\begin{itemize}
+\item \textbf{Single-day training does not transfer across years.} On 2023 days the original Phase I checkpoint leaves 2.6\% of requested energy unmet and our retrained single-day agent 5.1\%; multi-day training cuts this to 0.34\% (rewards $-43$ vs.\ $-528$). It is fine on unseen days of the same year (Test A: 0.04\%), so the failure is the price-level shift, not memorising one day.
+\item \textbf{The DQN never learned to exploit prices much.} All DQN arms earn about what charge-fast earns (Test A $-22$ to $-23$ vs.\ $-23.3$ \EUR/day); their rewards are dominated by rare missed deadlines (about 1\% unmet, each kWh costing 100~\EUR). A deadline guard removes those misses (unmet 0.01--0.1\%) but profit stays close to fast. We did not isolate the cause; candidates are the 21-action adapter, the $100\times$ penalty making returns heavy-tailed, and short training. These are hypotheses.
+\item \textbf{Features and normalisation: suggestive, not conclusive.} norm+feat has the best DQN profit (Test A $-21.95$, B $-7.46$) and with the guard captures 26--29\% of the headroom against 8--9\% for the raw state. But seed spread in reward is large (e.g.\ $-134\pm140$), the ordering of the unguarded arms is within noise, and normalisation alone did not help (norm $\approx$ raw). With single-day training, norm+feat kept 2023 unmet energy at 0.67\% against 5.08\% for raw, but was worse on Test A (1.95\% vs.\ 0.85\%), so the evidence is mixed.
+\item \textbf{The oracle shows real headroom, and a four-parameter rule gets most of it.} Charge-fast leaves about 6.7~\EUR/day (29\%) on Test A and 3.6 (46\%) on Test B. The learned rule captures 94\% on Test A, with higher profit than each of the 30 individual DQN agents on both test sets, and its three seeds converged to nearly the same thresholds ($\theta\approx[6.0,\,0.0,\,-0.8,\,12.5]$): urgent below about 6 steps of slack, charge when the price is below its window mean, and discharge above it only if an EV has about 12 steps to spare. It discharges in 9\% of steps; the Phase I DQN does in 3\%. Relative prices plus laxity are the information that matters; the neural network had the same inputs but did not find this policy.
+\item \textbf{Failure case.} On 2023-02-07 prices fell to about $-0.5$~\EUR/kWh, so charge-fast is \emph{paid} to charge. The rule, which only sees relative prices, discharged for six steps in the trough and lost 20.7~\EUR{} to fast (oracle gain: $+30$~\EUR). Excluding this one day its Test B headroom is 93\%. Absolute price sign matters on such days.
+\item \textbf{Caveats.} Oracle and baselines are single runs over the day sets. The oracle is an LP with a feasibility guard, so a slightly different upper bound could exist. Test days are one episode each.
+\end{itemize}
+
+\section{Future extensions}
+(1)~Give the DQN the rule's structure: initialise from or learn a residual on top of the rule, or imitate it, to test whether the network's weakness is optimisation or representation. (2)~Richer actions (idea~5): charge $c$ EVs and discharge $d$ in the same step, and a per-EV shared policy (idea~6) that also transfers to 15 or 20 ports. (3)~Replace the fixed $100\times$ penalty with a Lagrangian constraint on unmet energy (idea~9), which should remove the heavy-tailed returns hurting the DQN. (4)~Add an absolute-price feature or sign to fix negative-price days, and price forecasts beyond 20 steps. (5)~PPO or continuous actions, longer training with prioritised replay, and more test days and seeds for tighter confidence intervals. (6)~Check transfer to other sites (idea~14).
+
+{\small\textbf{References.} Orfanoudakis et al., EV2Gym, IEEE T-ITS 2024. Mnih et al., Nature 2015. van Hasselt et al., AAAI 2016. Sehnke et al., Neural Networks 2010. Alshiekh et al., AAAI 2018.}
+\end{document}

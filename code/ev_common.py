@@ -165,3 +165,9 @@ def build_state(variant, raw_state, env):
 
 def state_size(variant):
     return 42 + (2 * N_PORTS if variant.endswith("feat") else 0)
+
+
+# Test-scenario seed base. 9_000_223 is disjoint from every training seed (DQN: 223+s*1e5+ep < 5e5; rule: <1e6)
+# and from validation seeds (50_223.., 150_223..). The original run used 100_223, which DQN seed 1 also trained on.
+import os as _os
+TEST_SEED0 = int(_os.environ.get("EV_TEST_SEED0", 9_000_223))

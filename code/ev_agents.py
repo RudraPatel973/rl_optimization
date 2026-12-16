@@ -133,7 +133,8 @@ class DQNController:
         return cls(net, variant)
 
 
-def evaluate(controller, days, seed0=100_223):
+def evaluate(controller, days, seed0=None):
+    seed0 = C.TEST_SEED0 if seed0 is None else seed0
     """Same (day, seed) pairs for every controller -> paired comparison."""
     rows = []
     for i, day in enumerate(days):

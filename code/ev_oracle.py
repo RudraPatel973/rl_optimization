@@ -144,9 +144,9 @@ if __name__ == "__main__":
     rows = []
     for setname in ("test22", "test23"):
         for i, day in enumerate(sp[setname]):
-            m = oracle_episode(day, 100_223 + i)
+            m = oracle_episode(day, C.TEST_SEED0 + i)
             rows.append(dict(set=setname, controller="Oracle (perfect foresight)", day=day.isoformat(),
-                             seed=100_223 + i, **m))
+                             seed=C.TEST_SEED0 + i, **m))
             print(setname, day, round(m["reward"], 2), round(m["lp_profit"], 2), round(m["shortfall_kwh"], 2), flush=True)
     with open("results/eval_oracle.csv", "w", newline="") as f:
         w = csv.DictWriter(f, fieldnames=list(rows[0])); w.writeheader(); w.writerows(rows)
