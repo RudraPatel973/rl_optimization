@@ -11,14 +11,3 @@ The scripts import the course-provided Phase I helper `ev2gym_rl_common.py`, whi
 
 Authors: Mia Khan, Rudra Patel
 
-## Report
-
-The submission PDF is [report/report.pdf](report/report.pdf). Its current LaTeX source is [report/main.tex](report/main.tex), with both figures in `report/images/`. The report uses 11-point body text and 10.2-point tables, captions, and references.
-
-To rebuild with a TeX distribution that includes `newtx`, `microtype`, `booktabs`, `titlesec`, and `caption`, run this command from the `report/` directory:
-
-```sh
-latexmk -pdf -interaction=nonstopmode -halt-on-error -jobname=report main.tex
-```
-
-For Overleaf, upload `report/main.tex` and `report/images/`, and select `main.tex` as the main document.
