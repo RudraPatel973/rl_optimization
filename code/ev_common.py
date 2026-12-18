@@ -93,13 +93,24 @@ def day_config(day):
     """Config file for a given date (cached)."""
     CFG_DIR.mkdir(parents=True, exist_ok=True)
     path = CFG_DIR / f"{day.isoformat()}.yaml"
-    if not path.exists():
-        base = build_config()
-        with open(base, encoding="utf-8") as f:
-            cfg = yaml.safe_load(f)
-        cfg.update(year=day.year, month=day.month, day=day.day, random_day=False)
-        with open(path, "w", encoding="utf-8") as f:
-            yaml.safe_dump(cfg, f, sort_keys=False)
+    if path.exists():
+        return path
+    # Parallel workers (PGPE pool, concurrent DQN runs) used to race here:
+    # build_config() rewrites the shared base config on every call, so another
+    # process could read it half-written. Serialise creation with a file lock
+    # and publish each day config with an atomic rename.
+    import fcntl, os, tempfile
+    with open(CFG_DIR / ".lock", "w") as lock:
+        fcntl.flock(lock, fcntl.LOCK_EX)
+        if not path.exists():
+            base = build_config()
+            with open(base, encoding="utf-8") as f:
+                cfg = yaml.safe_load(f)
+            cfg.update(year=day.year, month=day.month, day=day.day, random_day=False)
+            fd, tmp = tempfile.mkstemp(dir=CFG_DIR, suffix=".tmp")
+            with os.fdopen(fd, "w", encoding="utf-8") as f:
+                yaml.safe_dump(cfg, f, sort_keys=False)
+            os.replace(tmp, path)
     return path
 
 
