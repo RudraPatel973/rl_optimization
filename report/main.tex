@@ -1,0 +1,142 @@
+\documentclass[11pt,letterpaper]{article}
+\usepackage[T1]{fontenc}
+\usepackage{newtxtext,newtxmath}
+\usepackage[margin=0.6in,top=0.55in,bottom=0.57in,footskip=0.25in]{geometry}
+\usepackage{microtype,graphicx,booktabs,array,amsmath}
+\usepackage{titlesec,caption}
+\usepackage[hidelinks]{hyperref}
+\hypersetup{pdftitle={Multi-Day Learning for Vehicle-to-Grid Charging},pdfauthor={Mia Khan and Rudra Patel}}
+\setlength{\parindent}{0pt}
+\setlength{\parskip}{4pt}
+\AtBeginDocument{\fontsize{11}{12.4}\selectfont}
+\titleformat{\section}{\fontsize{12}{14}\selectfont\bfseries}{\thesection}{0.65em}{}
+\titlespacing*{\section}{0pt}{8pt}{4pt}
+\DeclareCaptionFont{ten}{\fontsize{10.2}{11.4}\selectfont}
+\captionsetup{font=ten,labelfont=bf,skip=3pt,justification=raggedright,singlelinecheck=false,hypcap=false}
+\newcommand{\lead}[1]{\textbf{#1}\ }
+\newcommand{\tabfont}{\fontsize{10.2}{11.4}\selectfont}
+\newcommand{\smalltext}{\fontsize{10.2}{11.4}\selectfont}
+\newcommand{\pmv}[2]{\(#1\,\pm\,#2\)}
+\pagestyle{plain}
+\begin{document}
+\begin{center}
+{\fontsize{17}{19}\selectfont\bfseries Multi-Day Learning for Vehicle-to-Grid Charging\par}
+\vspace{4pt}
+{Mia Khan \quad and \quad Rudra Patel\par}
+{\smalltext Columbia University \enspace\textbar\enspace ORCS 4529 \enspace\textbar\enspace Phase II\par}
+\end{center}
+\vspace{-5pt}
+\lead{Abstract.} We study whether multi-day training and explicit price/deadline features improve vehicle-to-grid control beyond a single-day Double DQN. On 50 held-out start dates with fresh scenario seeds, multi-day training improves transfer, while representation changes yield mixed results. A learned four-parameter policy reduces mean net charging cost relative to charge-fast by 28.6\% on 2022 dates and 25.4\% on 2023 dates, with less than 0.002\% unmet energy. Deadline guards improve DQN reliability, but substantial profit gains remain difficult to learn. Unequal training budgets and overlapping price windows limit the comparison.
+
+\section{Introduction and methods}
+Vehicle-to-grid (V2G) control must exploit price variation while meeting departure energy targets. Training on one date, as in Phase I, does not establish transfer to other dates. Our main contribution is a multi-day state ablation, supplemented by an interpretable policy and a deadline guard. We extend the course-provided Phase I helper using EV2Gym~\cite{ev2gym}; our implementation and results are documented in~\cite{repo}. The learning algorithms are established methods~\cite{ddqn,pgpe}.
+
+\lead{Task and representation.} We retain 10 ports, 112 steps of 15 minutes, and 21 discrete actions selecting a charge/discharge count through the Phase I urgency adapter. Evaluation uses the original score \(R=P-100S\), where \(P\) is electricity profit (EUR) and \(S\) is departure shortfall (kWh). The raw state has 42 inputs. \emph{Norm} centres the 20-price window and divides by 0.1 EUR/kWh. The \emph{+feat} variants append remaining energy divided by 50 kWh and clipped laxity divided by 112 for each port, giving 62 inputs. Laxity is time to departure minus estimated full-rate charging steps, using 90\% efficiency. Empty ports contribute zero features; price-window means exclude padding. Relative prices target price-level variation, while laxity exposes deadline risk.
+
+\lead{Neural controller.} Double DQN~\cite{ddqn} uses two 256-unit ReLU layers, 21 outputs, three-step returns, a 100,000-transition replay buffer, batch size 128, Adam learning rate 0.0001, discount 0.99, and target synchronisation every 1,000 updates. Exploration decreases from 1 to 0.02 over 30,000 steps, with a 0.7 bias towards nonnegative actions during exploration. Training rewards are scaled by 0.01; test scores are unscaled. Four multi-day states (raw, norm, raw+feat, norm+feat) and two single-day controls (raw, norm+feat) each use 1,000 episodes and five seeds (0--4). Single-day controls train on 2022-01-17. Validation is performed every 20 episodes from episode 100; the best validation checkpoint is retained.
+
+\lead{Structured control.} The rule charges EVs needing energy at low relative prices, charges urgent EVs otherwise, and requests discharge when there is no urgent demand and sufficiently flexible EVs are available. Its four thresholds are learned by PGPE-style Gaussian search~\cite{pgpe}: 32 candidates, 12 training dates per iteration, 60 iterations, and three seeds (0--2). It uses the same count adapter. A separate guard increases DQN's charge count when a needy EV has at most 12 slack steps, the threshold reported from validation selection. It does not guarantee zero shortfall.
+
+\begin{center}
+\vspace{-4pt}
+\includegraphics[width=\linewidth]{images/training.png}
+\captionof{figure}{Representative DQN validation trajectories (median and interquartile range over five runs) and rule training (three runs). Axes use symmetric log scales; PGPE resamples training dates each iteration.}
+\end{center}
+\vspace{-6pt}
+\lead{Training budget.} Rule search uses \(32\times12\times60=23{,}040\) simulated training episodes per run, versus 1,000 for DQN, excluding validation. We therefore compare final performance, not sample efficiency. Learning curves use stored training logs; test statistics are recomputed from the fresh-seed evaluation records.
+
+\newpage
+\section{Experimental design and results}
+We use 220 training and 20 validation weekdays in 2022. Test A contains 20 held-out 2022 start dates; Test B contains 30 weekdays across 2023. Every controller, including the LP reference, was reevaluated with paired scenario seeds 9000223--9000242 (A) and 9000223--9000252 (B), outside the documented training/validation ranges. Each episode spans 28 hours. Tables~\ref{tab:a}--\ref{tab:b} report episode means; \(\pm\) denotes sample SD across five DQN or three rule run-level means. Heuristics and the original Phase I checkpoint have one run. Unmet percentage is \(100\times\text{total shortfall}/\text{total requested energy}\) within each run, averaged across runs. Test start dates are disjoint from training and validation; price-window overlap remains (Section~3).
+
+\begingroup
+\tabfont
+\setlength{\tabcolsep}{5pt}
+\renewcommand{\arraystretch}{1.24}
+\captionof{table}{Test A: held-out 2022 start dates (20 episodes per run).}\label{tab:a}
+\begin{tabular*}{\linewidth}{@{\extracolsep{\fill}}lrrrr@{}}
+\toprule
+Controller & Reward & Profit & Shortfall & Unmet \\
+ & & (EUR/episode) & (kWh/episode) & (\%) \\
+\midrule
+Charge fast & $-23.65$ & $-23.50$ & 0.002 & 0.001 \\
+Charge late & $-3544.53$ & $-20.53$ & 35.240 & 33.975 \\
+Phase I checkpoint & $-97.99$ & $-22.49$ & 0.755 & 0.728 \\
+\addlinespace[3pt]
+Raw, single-day & \pmv{-172.73}{167.08} & \pmv{-22.69}{0.79} & 1.500 & 1.447 \\
+Norm+feat, single-day & \pmv{-212.71}{105.33} & \pmv{-24.49}{1.54} & 1.882 & 1.815 \\
+Raw, multi-day & \pmv{-97.09}{96.52} & \pmv{-22.96}{0.57} & 0.741 & 0.715 \\
+Norm, multi-day & \pmv{-85.62}{59.24} & \pmv{-23.00}{0.49} & 0.626 & 0.604 \\
+Raw+feat, multi-day & \pmv{-89.53}{31.09} & \pmv{-22.85}{0.48} & 0.667 & 0.643 \\
+Norm+feat, multi-day & \pmv{-84.82}{56.60} & \pmv{-22.47}{0.71} & 0.624 & 0.601 \\
+\addlinespace[3pt]
+Raw, multi + guard & \pmv{-23.02}{0.39} & \pmv{-22.85}{0.40} & 0.002 & 0.002 \\
+Norm+feat, multi + guard & \pmv{-33.84}{8.92} & \pmv{-21.89}{0.58} & 0.120 & 0.115 \\
+Rule (4 parameters) & \pmv{-16.92}{0.04} & \pmv{-16.77}{0.04} & 0.002 & 0.001 \\
+LP reference & $-16.35$ & $-16.20$ & 0.002 & 0.001 \\
+\bottomrule
+\end{tabular*}
+\vspace{8pt}
+\captionof{table}{Test B: 2023 start dates (30 episodes per run).}\label{tab:b}
+\begin{tabular*}{\linewidth}{@{\extracolsep{\fill}}lrrrr@{}}
+\toprule
+Controller & Reward & Profit & Shortfall & Unmet \\
+ & & (EUR/episode) & (kWh/episode) & (\%) \\
+\midrule
+Charge fast & $-7.91$ & $-7.77$ & 0.001 & 0.001 \\
+Charge late & $-3430.35$ & $-8.05$ & 34.223 & 33.793 \\
+Phase I checkpoint & $-448.20$ & $-7.47$ & 4.407 & 4.352 \\
+\addlinespace[3pt]
+Raw, single-day & \pmv{-645.45}{274.32} & \pmv{-7.94}{0.41} & 6.375 & 6.295 \\
+Norm+feat, single-day & \pmv{-72.38}{22.63} & \pmv{-7.80}{0.30} & 0.646 & 0.638 \\
+Raw, multi-day & \pmv{-54.33}{26.90} & \pmv{-7.55}{0.26} & 0.468 & 0.462 \\
+Norm, multi-day & \pmv{-107.11}{125.22} & \pmv{-8.07}{0.31} & 0.990 & 0.978 \\
+Raw+feat, multi-day & \pmv{-155.92}{109.47} & \pmv{-7.94}{0.32} & 1.480 & 1.461 \\
+Norm+feat, multi-day & \pmv{-55.10}{35.42} & \pmv{-7.59}{0.36} & 0.475 & 0.469 \\
+\addlinespace[3pt]
+Raw, multi + guard & \pmv{-10.12}{4.34} & \pmv{-7.46}{0.24} & 0.027 & 0.026 \\
+Norm+feat, multi + guard & \pmv{-8.32}{1.14} & \pmv{-7.08}{0.11} & 0.012 & 0.012 \\
+Rule (4 parameters) & \pmv{-5.95}{0.07} & \pmv{-5.80}{0.04} & 0.002 & 0.002 \\
+LP reference & $-4.29$ & $-4.15$ & 0.001 & 0.001 \\
+\bottomrule
+\end{tabular*}
+\endgroup
+
+{\smalltext\lead{EVs served.} Every controller averages 7.00 EVs/episode on A and 6.73 on B. Equal counts do not imply that energy targets were met. Two representative guard variants compare raw and norm+feat states.\par}
+{\smalltext\lead{LP reference.} The LP has perfect foresight over prices and arrivals, linear energy/rate constraints, and a simulator feasibility guard. Its continuous per-port actions exceed the learned policies' discrete action space. Replayed performance is a reference, not a certified optimum.\par}
+
+\newpage
+\section{Analysis and limitations}
+\begin{center}
+\vspace{-5pt}
+\includegraphics[width=\linewidth]{images/results.png}
+\captionof{figure}{Mean profit improvement over charge-fast; error bars are SD across training runs. Raw and N+F are multi-day DQNs; N+F denotes norm+feat. Tables~\ref{tab:a}--\ref{tab:b} report reliability.}
+\end{center}
+\vspace{-6pt}
+\lead{Multi-day training improves transfer.} On B, raw multi-day training reduces unmet energy from 6.295\% to 0.462\% relative to the retrained single-day control, and improves reward from $-645.4$ to $-54.3$. On A, unmet energy falls from 1.447\% to 0.715\%. The original Phase I checkpoint leaves 4.352\% unmet on B. These comparisons do not isolate the mechanism behind transfer. Norm+feat has the highest unguarded multi-day DQN profit on A, but raw performs slightly better on B. Normalisation alone offers no consistent advantage.
+
+\lead{Deadline reliability dominates DQN reward.} On A, norm+feat improves electricity profit over charge-fast by 1.03 EUR/episode, but its 0.624 kWh/episode shortfall incurs a penalty of approximately 62.4. Its guard reduces shortfall to 0.120, compared with 0.002 for raw+guard. On B, norm+feat+guard performs better on both profit and shortfall; representation benefits are therefore setting-dependent. Large seed variation and persistent validation fluctuations preclude strong ranking or convergence claims.
+
+\lead{A small policy exploits more of the available profit.} The rule improves profit over charge-fast by 6.73 EUR/episode on A and 1.97 on B. It captures 92.2\% and 54.6\% of the LP reference improvement, respectively, measured by
+\[
+\frac{\text{policy profit}-\text{charge-fast profit}}{\text{LP profit}-\text{charge-fast profit}}.
+\]
+Its three learned urgency thresholds are near six slack steps, with discharge-slack thresholds near 12--13 steps. The A behaviour summary records discharge requests in 10.4\% of steps for the mean-parameter rule, versus 3.0\% for Phase I. These results favour a structured policy under the available training budgets, rather than establishing superior sample efficiency.
+
+\lead{Failure case and limits.} On 2023-02-07, the rule earns 23.49 EUR less than charge-fast, while the LP gains 18.43 EUR. Excluding that date raises its B reference-improvement fraction to 91.8\%; this is a post-hoc diagnostic, not the full-set result. The reported negative-price trough motivates retaining absolute-price information. Fresh seeds resolve the earlier RNG overlap, but adjacent 28-hour episodes can share four hours of prices. A therefore holds out start dates rather than every price observation. With one scenario per date, the reported SD measures training-run variation, not variability across arrival scenarios.
+
+\section{Conclusions and future work}
+Multi-day training improves transfer on the sampled dates, but DQN still trades modest electricity savings against deadline risk. The four-parameter rule achieves the strongest learned-policy results under its larger training budget. Next steps are to use nonoverlapping price windows and repeated arrival seeds, compare equal simulation budgets, retain absolute-price information, and initialise DQN by imitating the rule. Battery-model feasibility checks and simultaneous charge/discharge actions could further improve reliability and flexibility.
+
+\begingroup
+\smalltext
+\renewcommand{\refname}{References}
+\begin{thebibliography}{4}
+\setlength{\itemsep}{1pt}\setlength{\parskip}{0pt}
+\bibitem{repo} M. Khan and R. Patel. \emph{rl\_optimization}: implementation and fresh-seed results, commit bf043af, 2026. \href{https://github.com/mia-khan/rl_optimization}{GitHub repository}.
+\bibitem{ev2gym} S. Orfanoudakis et al. EV2Gym: A Flexible V2G Simulator for EV Smart Charging Research and Benchmarking. \emph{IEEE T-ITS}, 26(2):2410--2421, 2025. doi:10.1109/TITS.2024.3510945.
+\bibitem{ddqn} H. van Hasselt, A. Guez, and D. Silver. Deep Reinforcement Learning with Double Q-learning. \emph{AAAI}, 2016. arXiv:1509.06461.
+\bibitem{pgpe} F. Sehnke et al. Parameter-exploring policy gradients. \emph{Neural Networks}, 23(4):551--559, 2010.
+\end{thebibliography}
+\endgroup
+\end{document}
